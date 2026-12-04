@@ -497,7 +497,7 @@ function getlrtQ(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B
     
     f4vec, V = getf4vecvar(D, Q, ind_A, ind_B, active_size)
 
-    # regularizeVariance!(V, nloci, lambda, varReg)
+    regularizeVariance!(V, nloci, lambda, varReg)
 
     # Vinv = inv(cholesky(V))
 
@@ -525,7 +525,7 @@ function cutblobpvalue(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int},
     if cutTest==:ftest
         return ccdf(mixtureF(size(V, 1), nloci), lrt / (nloci-1))
     elseif cutTest==:chi2
-        regularizeVariance!(V, nloci, lambda, varReg)
+        varReg == :none && throw(ArgumentError("The `cutTest=:chi2` test cannot be applied with `varReg=:none`. Please choose a variance regularization method."))
         return ccdf(mixtureChi2(V, nmixchi2), lrt)
     elseif cutTest==:chi2ind
         return ccdf(mixtureChi2Diagonal(size(V,1) ÷ 2), lrt)
