@@ -57,7 +57,12 @@ end
 
     # true blob vs no blob
     @test PN.cutblobpvalue(oD, BitVector([1,1,1,1,0,0,0,0]), 1) == 1
-    @test PN.cutblobpvalue(oD, BitVector([1,1,1,0,1,0,0,0]), 1) ≈ 0 atol=1e-10
+    @test PN.cutblobpvalue(oD, BitVector([1,1,1,0,1,0,0,0]), 1) ≈ 0 atol=1e-8
+
+    # split vs full
+    @test PN.cutblobpvalue(oD, BitVector([1,1,1,0,1,0,0,0]), 1, false) ≈ 0 atol=1e-8
+    # @benchmark PN.cutblobpvalue(oD, BitVector([1,1,1,0,1,0,0,0]), 1, false)
+    # @benchmark PN.cutblobpvalue(oD, BitVector([1,1,1,0,1,0,0,0]), 1)
 
     # with 2-cycle (invisible from the distance)
     onet = readnewick("((S1:0.1,(((S2:1,(S3:2)#H1:0.6::0.65):0.2,(#H1:0.6,S4:0.4):0.2):0.2)#H2:0.4):0.3,(#H2:0.2::0.75,(#H3:0.1::0.35,(S5:0.2)#H3:0.1):0.4):0.5);");
@@ -128,7 +133,7 @@ end
     # solving the dual problem with V is the same as the primal with Vinv
     ind_A = [4, 5]
     ind_B = [1, 2, 3]
-    f4vec, V = PN.getf4vecvar(D, Qf2, ind_A, ind_B, 5)
+    f4vec, V = PN.getf4vecvar(D, Qf2, ind_A, ind_B, 5, false)
     Vnoreg = copy(V)
     PN.regularizeVariance!(V, 100000, 1e-5, :oas)
     Vinv = inv(cholesky(V))
@@ -136,6 +141,12 @@ end
     Vdiaginv = diagm(1.0 ./ diag(Vnoreg))
     @test PN.getlrtdiagonal(f4vec, Vnoreg) ≈ PN.getlrtdiagonalInv(f4vec, Vdiaginv) atol=1e-5
 
+    # split no split
+    @test PN.cutblobpvalue(D, Qf2, ind_A, ind_B, 5, 10000, 1e-5, :none, :ftest, :full, 10000, true) > 0.9 # does not reject
+    @test PN.cutblobpvalue(D, Qf2, ind_A, ind_B, 5, 10000, 1e-5, :none, :ftest, :full, 10000, false) > 0.9
+    # @benchmark PN.cutblobpvalue(D, Qf2, ind_A, ind_B, 5, 10000, 1e-5, :none, :ftest, :full, 10000, true)
+    # @benchmark PN.cutblobpvalue(D, Qf2, ind_A, ind_B, 5, 10000, 1e-5, :none, :ftest, :full, 10000, false)
+    
 end
 
 # counterexample from Stan Rasschaert, see

@@ -217,9 +217,10 @@ end
 # If (ab|cd) verify the 4 point condition, we should have:
 # f4(D,a,b,c,d) = 0
 # f4(D,a,c,b,d) > 0
-function getlrtidentity(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int)
+function getlrtidentityfull(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int)
     n_A = size(ind_A, 1)
     n_B = size(ind_B, 1)
+    (n_A > 1 && n_B > 1) || throw(DomainError("ind_A and ind_B should at least have two indices."))
     lrt = 0.0
     i = 0
     for a in 1:n_A
@@ -240,6 +241,38 @@ function getlrtidentity(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int
     return lrt * nloci, i
 end
 
+# This version splits indices ind_A and ind_B in two sets
+# and only tests quartets with tips within each set.
+# Uses Cor. 4.2 in 
+# Rhodes, J. A., Allman, E. S., Ané, C. and Baсos, H. (2026), 
+# 'Statistical inference of the Tree of Blobs of a phylogenetic network from quartet concordance factors'
+function getlrtidentitysplit(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int)
+    n_A = size(ind_A, 1)
+    n_B = size(ind_B, 1)
+    (n_A > 1 && n_B > 1) || throw(DomainError("ind_A and ind_B should at least have two indices."))
+    lrt = 0.0
+    i = 0
+    a = 1 # first index of ind_A is set apart
+    c = 1 # first index of ind_B is set apart
+    for b in 2:n_A
+        for d in 2:n_B
+            f1, f2 = getpairf4(D, ind_A[a], ind_A[b], ind_B[c], ind_B[d])
+            lrt += (f1 - 0.0)^2 + (f2 - max(0, f2))^2
+            i += 1
+        end
+    end
+    return lrt * nloci, i
+end
+
+function getlrtidentity(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int, split::Bool)
+    if (split) 
+        getlrtidentitysplit(D, ind_A, ind_B, nloci)
+    else
+        getlrtidentityfull(D, ind_A, ind_B, nloci)
+    end
+end
+
+
 # Mixture of chi2 distribution
 # Assuming a diagonal V matrix
 # weight[i] = Prob[Z has exactly i positive components] with Z ~ N(0, V)
@@ -249,12 +282,12 @@ function mixtureChi2Diagonal(r)
     return MixtureModel(Chisq, r:2*r, weights)
 end
 
-function cutblobpvalue(D::Matrix{<:Real}, clus_ind::BitVector, nloci::Int)
-    cutblobpvalue(D, findall(clus_ind), findall(.!clus_ind), nloci::Int)
+function cutblobpvalue(D::Matrix{<:Real}, clus_ind::BitVector, nloci::Int, split::Bool=true)
+    cutblobpvalue(D, findall(clus_ind), findall(.!clus_ind), nloci, split)
 end
 
-function cutblobpvalue(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int)
-    lrt, r = getlrtidentity(D, ind_A, ind_B, nloci)
+function cutblobpvalue(D::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, nloci::Int, split::Bool=true)
+    lrt, r = getlrtidentity(D, ind_A, ind_B, nloci, split)
     return ccdf(mixtureChi2Diagonal(r), lrt)
 end
 
@@ -311,9 +344,10 @@ function get_covar_f4(Qmatrix::Matrix{Float64}, indf4::Matrix{Int}, n::Int)
     return v
 end
 
-function getf4vecvar(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int)
+function getf4vecvarfull(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int)
     n_A = size(ind_A, 1)
     n_B = size(ind_B, 1)
+    (n_A > 1 && n_B > 1) || throw(DomainError("ind_A and ind_B should at least have two indices."))
     dimf4 = (n_A * (n_A - 1) ÷ 2) * (n_B * (n_B - 1) ÷ 2)
     f4vec = zeros(2 * dimf4)
     indf4 = zeros(Int, 2 * dimf4, 4)
@@ -338,6 +372,38 @@ function getf4vecvar(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, i
     end
     V = get_covar_f4(Q, indf4, active_size)
     return f4vec, V
+end
+
+function getf4vecvarsplit(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int)
+    n_A = size(ind_A, 1)
+    n_B = size(ind_B, 1)
+    (n_A > 1 && n_B > 1) || throw(DomainError("ind_A and ind_B should at least have two indices."))
+    dimf4 = (n_A - 1) * (n_B - 1)
+    f4vec = zeros(2 * dimf4)
+    indf4 = zeros(Int, 2 * dimf4, 4)
+    i = 0
+    a = 1 # first index of ind_A is set apart
+    c = 1 # first index of ind_B is set apart
+    for b in 2:n_A
+        for d in 2:n_B
+            i += 1
+            indf4[i,:] = [ind_A[a], ind_A[b], ind_B[c], ind_B[d]]
+            indf4[dimf4 + i,:] = indf4[i,[1,3,2,4]]
+            f1, f2 = getpairf4(D, indf4[i,:])
+            f4vec[i] = f1
+            f4vec[dimf4 + i] = f2
+        end
+    end
+    V = get_covar_f4(Q, indf4, active_size)
+    return f4vec, V
+end
+
+function getf4vecvar(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int, split::Bool)
+    if (split) 
+        getf4vecvarsplit(D, Q, ind_A, ind_B, active_size)
+    else
+        getf4vecvarfull(D, Q, ind_A, ind_B, active_size)
+    end
 end
 
 # TODO: find a better formula for regularization ?
@@ -493,9 +559,9 @@ end
 # If (ab|cd) verify the 4 point condition, we should have:
 # f4(D,a,b,c,d) = 0
 # f4(D,a,c,b,d) > 0
-function getlrtQ(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, lrtType::Symbol)
+function getlrtQ(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, split::Bool, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, lrtType::Symbol)
     
-    f4vec, V = getf4vecvar(D, Q, ind_A, ind_B, active_size)
+    f4vec, V = getf4vecvar(D, Q, ind_A, ind_B, active_size, split)
 
     regularizeVariance!(V, nloci, lambda, varReg)
 
@@ -512,16 +578,16 @@ function getlrtQ(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B
     return lrt, V
 end
 
-function cutblobpvalue(D::Matrix{<:Real}, Q::Nothing, clus_ind::BitVector, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int)
-    cutblobpvalue(D, clus_ind, nloci)
+function cutblobpvalue(D::Matrix{<:Real}, Q::Nothing, clus_ind::BitVector, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int, split::Bool=true)
+    cutblobpvalue(D, clus_ind, nloci, split)
 end
 
-function cutblobpvalue(D::Matrix{<:Real}, Q::Matrix{<:Real}, clus_ind::BitVector, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int)
-    cutblobpvalue(D, Q, findall(clus_ind), findall(.!clus_ind), active_size, nloci, lambda, varReg, cutTest, lrtType, nmixchi2)
+function cutblobpvalue(D::Matrix{<:Real}, Q::Matrix{<:Real}, clus_ind::BitVector, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int, split::Bool=true)
+    cutblobpvalue(D, Q, findall(clus_ind), findall(.!clus_ind), active_size, nloci, lambda, varReg, cutTest, lrtType, nmixchi2, split)
 end
 
-function cutblobpvalue(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int)
-    lrt, V = getlrtQ(D, Q, ind_A, ind_B, active_size, nloci, lambda, varReg, lrtType)
+function cutblobpvalue(D::Matrix{<:Real}, Q::Matrix{<:Real}, ind_A::Vector{Int}, ind_B::Vector{Int}, active_size::Int, nloci::Int, lambda::Real, varReg::Symbol, cutTest::Symbol, lrtType::Symbol, nmixchi2::Int, split::Bool=true)
+    lrt, V = getlrtQ(D, Q, ind_A, ind_B, split, active_size, nloci, lambda, varReg, lrtType)
     if cutTest==:ftest
         return ccdf(mixtureF(size(V, 1), nloci), lrt / (nloci-1))
     elseif cutTest==:chi2
@@ -855,12 +921,11 @@ function nj_treeofblobs!(
     names::AbstractVector{<:AbstractString}=String[];
     force_nonnegative_edges::Bool=false,
     threshold::Float64=0.01,
+    split::Bool=true,
     nloci::Int=1000,
-    lambda::Real=1e-10,
-    branchlengthtype::Symbol=:ave,
-    nmixchi2::Int=100000
+    branchlengthtype::Symbol=:ave
 )
-    nj_treeofblobs!(D, nothing, names; force_nonnegative_edges = force_nonnegative_edges, threshold = threshold, nloci = nloci, lambda = lambda, branchlengthtype = branchlengthtype, nmixchi2 = nmixchi2)
+    nj_treeofblobs!(D, nothing, names; force_nonnegative_edges = force_nonnegative_edges, threshold = threshold, split = split, nloci = nloci, branchlengthtype = branchlengthtype)
 end
 
 """
@@ -883,6 +948,7 @@ function nj_treeofblobs!(
     names::AbstractVector{<:AbstractString}=String[];
     force_nonnegative_edges::Bool=false,
     threshold::Float64=0.01,
+    split::Bool=true,
     nloci::Int=10000,
     lambda::Real=1e-5,
     varReg::Symbol=:oas,
@@ -921,7 +987,7 @@ function nj_treeofblobs!(
         c2 = uniclust[ic2]
         clus_ind = (clusters[1:active_size] .== c1) .|| (clusters[1:active_size] .== c2)
         if ((active_size - sum(clus_ind)) >= 2)
-            blobpval = cutblobpvalue(D, Qf2, clus_ind, active_size, nloci, lambda, varReg, cutTest, lrtType, nmixchi2)
+            blobpval = cutblobpvalue(D, Qf2, clus_ind, active_size, nloci, lambda, varReg, cutTest, lrtType, nmixchi2, split)
         else # check that there are more than 2 tips left : otherwise, error when finding pairs
             blobpval = 1.0
             # clusters[1:active_size] .= c1
@@ -968,6 +1034,6 @@ epsilon is the tolerance value for calling blobs.
 See [`nj_treeofblobs!`](@ref) for using a matrix as input,
 and [`nj`](@ref) for the classical neighbor joining algorithm.
 """
-function nj_treeofblobs(D::DataFrame; force_nonnegative_edges::Bool=false, threshold::Float64=0.01, nloci::Int=100000, lambda::Real=1/nloci)
-    nj_treeofblobs!(Matrix{Float64}(D), names(D); force_nonnegative_edges=force_nonnegative_edges, threshold = threshold, nloci = nloci, lambda = lambda)
+function nj_treeofblobs(D::DataFrame; force_nonnegative_edges::Bool=false, threshold::Float64=0.01, split::Bool=true, nloci::Int=100000)
+    nj_treeofblobs!(Matrix{Float64}(D), names(D); force_nonnegative_edges=force_nonnegative_edges, threshold = threshold, split = split, nloci = nloci)
 end
