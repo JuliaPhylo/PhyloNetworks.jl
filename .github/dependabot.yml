@@ -5,3 +5,12 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+  - package-ecosystem: "julia"
+    directory: "/" # location of Project.toml
+    # do not include "/docs" because it would add the current package etc.
+    schedule:
+      interval: "weekly"
+    groups: # to group all julia package updates into a single PR
+      all-julia-packages:
+        patterns:
+          - "*"
